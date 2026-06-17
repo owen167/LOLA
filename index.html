@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <script>
+      // Force non-throwing writable property 'fetch' on all global objects and prototypes before any library executes.
+      (function() {
+        try {
+          var originalFetch = window.fetch || (typeof globalThis !== 'undefined' ? globalThis.fetch : null) || (typeof self !== 'undefined' ? self.fetch : null);
+          if (typeof originalFetch === 'function') {
+            var currentFetch = originalFetch;
+            var targets = [];
+            if (typeof window !== 'undefined') {
+              targets.push(window);
+              if (window.constructor && window.constructor.prototype) {
+                targets.push(window.constructor.prototype);
+              }
+              var proto = Object.getPrototypeOf(window);
+              if (proto) {
+                targets.push(proto);
+              }
+            }
+            if (typeof globalThis !== 'undefined') {
+              targets.push(globalThis);
+              var protoGT = Object.getPrototypeOf(globalThis);
+              if (protoGT) {
+                targets.push(protoGT);
+              }
+            }
+            if (typeof self !== 'undefined') {
+              targets.push(self);
+              if (self.constructor && self.constructor.prototype) {
+                targets.push(self.constructor.prototype);
+              }
+              var protoSelf = Object.getPrototypeOf(self);
+              if (protoSelf) {
+                targets.push(protoSelf);
+              }
+            }
+            if (typeof Window !== 'undefined' && Window.prototype) {
+              targets.push(Window.prototype);
+            }
+            
+            // Deduplicate targets
+            var uniqueTargets = [];
+            for (var i = 0; i < targets.length; i++) {
+              if (targets[i] && uniqueTargets.indexOf(targets[i]) === -1) {
+                uniqueTargets.push(targets[i]);
+              }
+            }
+
+            // Redefine getter and setter to allow standard reassignments like 'window.fetch = ...' safely without throwing
+            uniqueTargets.forEach(function(target) {
+              try {
+                var descriptor = Object.getOwnPropertyDescriptor(target, 'fetch');
+                if (!descriptor || descriptor.configurable !== false) {
+                  Object.defineProperty(target, 'fetch', {
+                    get: function() { return currentFetch; },
+                    set: function(newValue) { currentFetch = newValue; },
+                    configurable: true,
+                    enumerable: true
+                  });
+                }
+              } catch (e) {}
+            });
+          }
+        } catch (err) {}
+      })();
+    </script>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My Google AI Studio App</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

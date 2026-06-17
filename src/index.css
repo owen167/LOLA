@@ -1,0 +1,32 @@
+@import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@300..700&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --color-brand-light: #f5f3ff;
+  --color-brand-medium: #7c3aed;
+  --color-brand-dark: #3b0764;
+  --font-sans: "Inter", "Fredoka", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Cute animation effects and custom glassmorphism widgets */
+.custom-glass {
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(124, 58, 237, 0.2);
+}
+
+.custom-glass-dark {
+  background: rgba(59, 7, 100, 0.05);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(124, 58, 237, 0.15);
+}
+
+.lola-gradient-bg {
+  background: radial-gradient(circle at 10% 20%, #faf9ff 0%, #f5ecff 100%);
+}
+
+.glow-btn:hover {
+  box-shadow: 0 0 15px rgba(124, 58, 237, 0.4);
+}
+

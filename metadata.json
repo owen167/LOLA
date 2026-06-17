@@ -1,0 +1,8 @@
+{
+  "name": "Remix: Lola",
+  "description": "A highly intelligent, cute, local AI assistant with long-term memory, custom learning, and web search utilities running on your private PostgreSQL server.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
