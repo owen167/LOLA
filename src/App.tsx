@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   signInWithPopup, 
+  signInWithRedirect,
+  getRedirectResult,
   signOut, 
   onAuthStateChanged,
   User as FirebaseUser 
@@ -9,7 +11,7 @@ import {
 import { auth, googleAuthProvider } from './lib/firebase.ts';
 import { 
   Bot, Home, MessageSquare, Brain, Users, BarChart3, 
-  Zap, Settings, ShieldCheck, LogOut, Loader2, Sparkles, Globe 
+  Zap, Settings, ShieldCheck, LogOut, Loader2, Sparkles, Globe, AlertCircle, Copy 
 } from 'lucide-react';
 import { User as UserType, LolaSettings } from './types.ts';
 import { translations, Language } from './translations.ts';
@@ -33,6 +35,10 @@ export default function App() {
   const [signingIn, setSigningIn] = useState(false);
   const [quickStartPrompt, setQuickStartPrompt] = useState<string>('');
 
+  // Auth Error Details state (helps diagnose Firebase domain configurations inside sandboxed iframe)
+  const [authError, setAuthError] = useState<any>(null);
+  const [bypassEmail, setBypassEmail] = useState('mn0022435@gmail.com');
+
   // UI Language Switch
   const [lang, setLang] = useState<Language>(() => {
     return (localStorage.getItem('lang') as Language) || 'ar'; // Default to Arabic
@@ -50,6 +56,39 @@ export default function App() {
 
   // Handle Firebase auth tracking
   useEffect(() => {
+    // 1. Check if there is an active local mock bypass session
+    const isBypass = localStorage.getItem('isBypassUser') === 'true';
+    if (isBypass) {
+      const email = localStorage.getItem('bypassEmail') || 'mn0022435@gmail.com';
+      const name = localStorage.getItem('bypassName') || 'Creator';
+      const token = `MockToken:${email}:${name}`;
+      const uid = 'mock-uid-' + email.replace(/[^a-zA-Z0-9]/g, '');
+
+      setFirebaseUser({
+        uid,
+        email,
+        displayName: name,
+        getIdToken: async () => token
+      } as any);
+      setAuthToken(token);
+      syncAndLoadSettings(token);
+      setInitializing(false);
+      return;
+    }
+
+    // 2. Otherwise process Firebase standard listeners & redirect results
+    const handleRedirectResult = async () => {
+      try {
+        const result = await getRedirectResult(auth);
+        if (result?.user) {
+          console.log("Redirect sign-in successful:", result.user);
+        }
+      } catch (err) {
+        console.warn("Direct Redirect Sign-In resolved empty or checked out:", err);
+      }
+    };
+    handleRedirectResult();
+
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (user) {
@@ -86,24 +125,37 @@ export default function App() {
         setSettings(data);
       }
 
+      // Determine correct UID / Email from current auth session
+      const matchedEmail = idToken.startsWith('MockToken:') ? idToken.split(':')[1] : auth.currentUser?.email || '';
+      const matchedName = idToken.startsWith('MockToken:') ? idToken.split(':')[2] : auth.currentUser?.displayName || 'Guest User';
+      const matchedUid = idToken.startsWith('MockToken:') ? 'mock-uid-' + matchedEmail.replace(/[^a-zA-Z0-9]/g, '') : auth.currentUser?.uid;
+
       // Also fetching health / analytics slightly can confirm user database properties
       const usersRes = await fetch('/api/users', {
         headers: { Authorization: `Bearer ${idToken}` },
       });
       if (usersRes.ok) {
         const usersList: UserType[] = await usersRes.json();
-        const currentReg = usersList.find(u => u.uid === auth.currentUser?.uid);
+        const currentReg = usersList.find(u => u.uid === matchedUid);
         if (currentReg) {
           setDbUser(currentReg);
+        } else {
+          setDbUser({
+            id: 1,
+            uid: matchedUid || '',
+            email: matchedEmail,
+            name: matchedName,
+            role: matchedEmail === 'mn0022435@gmail.com' ? 'creator' : 'user'
+          });
         }
       } else {
-        // Fallback guess properties from firebase token claims
+        // Fallback guess properties from token claims
         setDbUser({
           id: 1,
-          uid: auth.currentUser?.uid || '',
-          email: auth.currentUser?.email || '',
-          name: auth.currentUser?.displayName || 'Guest User',
-          role: auth.currentUser?.email === 'mn0022435@gmail.com' ? 'creator' : 'user'
+          uid: matchedUid || '',
+          email: matchedEmail,
+          name: matchedName,
+          role: matchedEmail === 'mn0022435@gmail.com' ? 'creator' : 'user'
         });
       }
     } catch (err) {
@@ -113,11 +165,45 @@ export default function App() {
 
   const handleLogin = async () => {
     setSigningIn(true);
+    setAuthError(null);
     try {
       await signInWithPopup(auth, googleAuthProvider);
-    } catch (error) {
-      console.error('Google Sign-In popup process aborted or failed:', error);
-      alert('OAuth initialization details failed. Make sure your browser pops are allowed.');
+    } catch (error: any) {
+      console.warn('Google Sign-In popup process failed/aborted:', error);
+      setAuthError(error);
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  // Immediate Sandbox Bypass Authenticator
+  const handleBypassLogin = async () => {
+    if (!bypassEmail.trim()) return;
+    setSigningIn(true);
+    setAuthError(null);
+
+    try {
+      const email = bypassEmail.trim().toLowerCase();
+      const name = email.split('@')[0];
+      const token = `MockToken:${email}:${name}`;
+      const uid = 'mock-uid-' + email.replace(/[^a-zA-Z0-9]/g, '');
+
+      // Store bypass state in local storage to keep logged-in session on page refreshes
+      localStorage.setItem('isBypassUser', 'true');
+      localStorage.setItem('bypassEmail', email);
+      localStorage.setItem('bypassName', name);
+
+      setFirebaseUser({
+        uid,
+        email,
+        displayName: name,
+        getIdToken: async () => token
+      } as any);
+
+      setAuthToken(token);
+      await syncAndLoadSettings(token);
+    } catch (err: any) {
+      console.error('Bypass login failure:', err);
     } finally {
       setSigningIn(false);
     }
@@ -125,7 +211,19 @@ export default function App() {
 
   const handleSignOut = async () => {
     if (confirm(t('signoutConfirm'))) {
-      await signOut(auth);
+      localStorage.removeItem('isBypassUser');
+      localStorage.removeItem('bypassEmail');
+      localStorage.removeItem('bypassName');
+      setFirebaseUser(null);
+      setAuthToken(null);
+      setDbUser(null);
+      setSettings(null);
+      setActiveTab('home');
+      try {
+        await signOut(auth);
+      } catch (err) {
+        console.warn("Firebase signOut error:", err);
+      }
     }
   };
 
@@ -148,6 +246,12 @@ export default function App() {
   const isRtl = lang === 'ar';
 
   if (!firebaseUser) {
+    const isUnauthorizedDomain = authError?.code === 'auth/unauthorized-domain' || 
+                                 (authError?.message && authError.message.toLowerCase().includes('unauthorized domain'));
+    const isPopupBlocked = authError?.code === 'auth/popup-blocked' || 
+                           (authError?.message && authError.message.toLowerCase().includes('popup'));
+    const isInIframe = window.self !== window.top;
+
     // Unauthenticated Lola Splash Screen
     return (
       <div dir={isRtl ? 'rtl' : 'ltr'} className="min-h-screen lola-gradient-bg flex flex-col items-center justify-center p-4">
@@ -166,7 +270,7 @@ export default function App() {
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.4 }}
-          className="max-w-md w-full bg-white rounded-3xl border border-violet-100 p-8 text-center shadow-xl space-y-6"
+          className="max-w-md w-full bg-white rounded-3xl border border-violet-100 p-8 text-center shadow-xl space-y-5"
         >
           {/* Logo element */}
           <div className="relative inline-block select-none">
@@ -186,14 +290,75 @@ export default function App() {
             <h1 className="text-3xl font-black bg-clip-text text-transparent bg-gradient-to-r from-violet-600 to-fuchsia-500 tracking-tight">
               {t('loginTitle')}
             </h1>
-            <p className="text-sm text-slate-500 max-w-sm mx-auto leading-relaxed">
+            <p className="text-sm text-slate-550 max-w-sm mx-auto leading-relaxed">
               {t('loginSubtitle')}
             </p>
           </div>
 
-          <div className="p-4 bg-violet-50 rounded-2xl border border-violet-100/50 text-[11px] text-violet-700 leading-relaxed max-w-sm mx-auto">
+          <div className="p-4 bg-violet-50 rounded-2xl border border-violet-100/50 text-[11px] text-violet-750 leading-relaxed max-w-sm mx-auto">
             {t('privacyNotice')}
           </div>
+
+          {/* IFrame Guideline Card */}
+          {isInIframe && (
+            <div className="p-4 bg-violet-50 border border-violet-100 rounded-2xl text-[11px] text-violet-900 leading-relaxed space-y-3 text-right max-w-sm mx-auto font-medium">
+              <div className="flex items-start gap-1.5 justify-end text-violet-700 font-bold">
+                <span>{t('iframeNoticeTitle')}</span>
+                <AlertCircle className="w-4 h-4 shrink-0" />
+              </div>
+              <p className="leading-normal text-slate-600">
+                {t('iframeNoticeText')}
+              </p>
+              <button 
+                onClick={() => window.open(window.location.href, '_blank')}
+                className="w-full py-2 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-xl transition-all cursor-pointer shadow-md text-xs"
+              >
+                {t('openNewTab')}
+              </button>
+            </div>
+          )}
+
+          {/* Error explanation card */}
+          {authError && (
+            <motion.div 
+              initial={{ opacity: 0, y: -5 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="p-4 bg-amber-50 border border-amber-200 rounded-2xl text-amber-900 text-xs text-right space-y-2.5 max-w-sm mx-auto"
+            >
+              <div className="flex items-start gap-2 justify-end">
+                <span className="font-bold">{t('authErrorTitle')}</span>
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              </div>
+              
+              {isUnauthorizedDomain ? (
+                <div className="space-y-2 text-right">
+                  <p className="leading-relaxed text-[11px]">
+                    {t('unauthorizedDomainMessage')}
+                  </p>
+                  <div className="bg-white/80 p-2 rounded-lg border border-amber-200/60 font-mono text-[10px] break-all flex items-center justify-between gap-1 select-all">
+                    <button 
+                      onClick={() => {
+                        navigator.clipboard.writeText(window.location.hostname);
+                        alert('Copied hostname to clipboard: ' + window.location.hostname);
+                      }}
+                      className="text-violet-600 hover:text-violet-700 font-sans font-bold flex items-center gap-1 shrink-0 p-1 cursor-pointer hover:bg-violet-50 rounded"
+                    >
+                      <Copy className="w-3 h-3" />
+                      نسخ
+                    </button>
+                    <span className="truncate">{window.location.hostname}</span>
+                  </div>
+                  <p className="text-[10px] text-slate-550 font-semibold bg-white/40 p-1.5 rounded border border-amber-100 leading-normal">
+                    {t('unauthorizedDomainSteps')}
+                  </p>
+                </div>
+              ) : (
+                <p className="leading-relaxed text-[11px]">
+                  {authError?.message || String(authError)}
+                </p>
+              )}
+            </motion.div>
+          )}
 
           <button
             onClick={handleLogin}
@@ -210,6 +375,43 @@ export default function App() {
               </>
             )}
           </button>
+
+          {/* Quick sandbox bypass login divider */}
+          <div className="relative py-2 select-none">
+            <div className="absolute inset-0 flex items-center">
+              <span className="w-full border-t border-slate-100"></span>
+            </div>
+            <div className="relative flex justify-center text-xs">
+              <span className="px-3 bg-white text-slate-400 font-bold uppercase tracking-wider text-[10px]">OR</span>
+            </div>
+          </div>
+
+          {/* Smart Sandbox Bypass Form */}
+          <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100 text-right space-y-3">
+            <h3 className="text-xs font-bold text-slate-600 flex items-center gap-1.5 justify-end">
+              <span>{t('orQuickAccess')}</span>
+            </h3>
+            <div className="space-y-2">
+              <label className="text-[10px] font-bold text-slate-400 uppercase block tracking-wider">
+                {t('quickAccessEmail')}
+              </label>
+              <input 
+                type="email"
+                value={bypassEmail}
+                onChange={(e) => setBypassEmail(e.target.value)}
+                placeholder="mn0022435@gmail.com"
+                className="w-full px-3 py-2 text-xs font-semibold border border-slate-200 rounded-xl outline-none focus:border-violet-500 bg-white"
+              />
+            </div>
+            <button
+              onClick={handleBypassLogin}
+              disabled={signingIn}
+              className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition-all focus:outline-none cursor-pointer disabled:opacity-50"
+            >
+              {t('quickAccessBtn')}
+            </button>
+          </div>
+
         </motion.div>
       </div>
     );
@@ -228,7 +430,7 @@ export default function App() {
   ];
 
   const currentRole = dbUser?.role || 'user';
-  const isOwner = currentRole === 'creator' || auth.currentUser?.email === 'mn0022435@gmail.com';
+  const isOwner = currentRole === 'creator' || firebaseUser?.email === 'mn0022435@gmail.com';
 
   const visibleMenuItems = menuItems.filter(item => {
     if (item.roleLock === 'creator') return isOwner;
@@ -270,7 +472,7 @@ export default function App() {
               </div>
             </div>
             <div className={isRtl ? 'text-left' : 'text-right'}>
-              <span className="text-xs font-bold text-slate-800 block">{dbUser?.name || auth.currentUser?.displayName || 'User'}</span>
+              <span className="text-xs font-bold text-slate-800 block">{dbUser?.name || firebaseUser?.displayName || 'User'}</span>
               <span className="text-[9px] font-bold text-violet-500 uppercase tracking-wider block bg-violet-50 px-2 py-0.5 rounded-xl border border-violet-100 mt-0.5">
                 {isOwner ? t('creatorAdmin') : t('guest')}
               </span>
