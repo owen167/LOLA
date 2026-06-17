@@ -61,6 +61,47 @@ try {
   }
 
   if (originalFetch) {
+    const interceptedFetch = function(this: any, input: any, init: any) {
+      let url = "";
+      if (typeof input === 'string') {
+        url = input;
+      } else if (input instanceof URL) {
+        url = input.toString();
+      } else if (input && typeof input === 'object' && 'url' in input) {
+        url = (input as any).url;
+      }
+
+      if (url.startsWith('/api/') || (url.startsWith(window.location.origin) && url.includes('/api/'))) {
+        let apiPart = url;
+        if (url.startsWith(window.location.origin)) {
+          apiPart = url.substring(window.location.origin.length);
+        }
+
+        if (apiPart.startsWith('/api/')) {
+          const backendUrl = localStorage.getItem('lola_backend_url');
+          if (backendUrl) {
+            const base = backendUrl.replace(/\/+$/, '');
+            url = `${base}${apiPart}`;
+            
+            if (typeof input === 'string') {
+              input = url;
+            } else if (input instanceof URL) {
+              input = new URL(url);
+            } else if (input && typeof input === 'object') {
+              // Create a Request object pointing to the new URL
+              try {
+                input = new Request(url, input as any);
+              } catch (e) {
+                // Return string if constructor fails or is not found
+                input = url;
+              }
+            }
+          }
+        }
+      }
+      return originalFetch.apply(this, [input, init]);
+    };
+
     // We redefine fetch directly as a plain writable value property.
     // This removes the getter/setter behavior entirely, making assignments like 'window.fetch = ...' work perfectly.
     for (const target of uniqueTargets) {
@@ -68,7 +109,7 @@ try {
         const descriptor = Object.getOwnPropertyDescriptor(target, 'fetch');
         if (!descriptor || descriptor.configurable !== false) {
           Object.defineProperty(target, 'fetch', {
-            value: originalFetch,
+            value: interceptedFetch,
             writable: true,
             configurable: true,
             enumerable: true,

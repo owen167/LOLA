@@ -11,7 +11,7 @@ import {
 import { auth, googleAuthProvider } from './lib/firebase.ts';
 import { 
   Bot, Home, MessageSquare, Brain, Users, BarChart3, 
-  Zap, Settings, ShieldCheck, LogOut, Loader2, Sparkles, Globe, AlertCircle, Copy 
+  Zap, Settings, ShieldCheck, LogOut, Loader2, Sparkles, Globe, AlertCircle, Copy, Network 
 } from 'lucide-react';
 import { User as UserType, LolaSettings } from './types.ts';
 import { translations, Language } from './translations.ts';
@@ -38,6 +38,9 @@ export default function App() {
   // Auth Error Details state (helps diagnose Firebase domain configurations inside sandboxed iframe)
   const [authError, setAuthError] = useState<any>(null);
   const [bypassEmail, setBypassEmail] = useState('mn0022435@gmail.com');
+  const [backendUrlInput, setBackendUrlInput] = useState(() => {
+    return localStorage.getItem('lola_backend_url') || '';
+  });
 
   // UI Language Switch
   const [lang, setLang] = useState<Language>(() => {
@@ -233,6 +236,23 @@ export default function App() {
     }
   };
 
+  const handleSaveBackendUrl = () => {
+    const url = backendUrlInput.trim();
+    if (url) {
+      if (!url.startsWith('http://') && !url.startsWith('https://')) {
+        alert(lang === 'ar' ? 'يجب أن يبدأ العنوان بـ http:// أو https://' : 'The URL must start with http:// or https://');
+        return;
+      }
+      localStorage.setItem('lola_backend_url', url);
+      alert(t('backendConnectedSuccess'));
+      window.location.reload();
+    } else {
+      localStorage.removeItem('lola_backend_url');
+      alert(lang === 'ar' ? 'تمت إعادة تعيين الاتصال بـ API بنجاح!' : 'API connection reset successfully!');
+      window.location.reload();
+    }
+  };
+
   // Main login gate or initializers
   if (initializing) {
     return (
@@ -410,6 +430,50 @@ export default function App() {
             >
               {t('quickAccessBtn')}
             </button>
+          </div>
+
+          {/* External Backend Server Linker Form */}
+          <div className="p-4 bg-violet-50/50 rounded-2xl border border-violet-100 text-right space-y-3">
+            <h3 className="text-xs font-bold text-violet-700 flex items-center gap-1.5 justify-end">
+              <span>{t('configureBackendTitle')}</span>
+              <Network className="w-3.5 h-3.5 shrink-0" />
+            </h3>
+            <p className="text-[10px] text-slate-500 leading-normal">
+              {t('configureBackendDesc')}
+            </p>
+            <div className="space-y-2">
+              <label className="text-[10px] font-bold text-slate-400 block tracking-wider">
+                {t('backendUrlLabel')}
+              </label>
+              <input 
+                type="text"
+                value={backendUrlInput}
+                onChange={(e) => setBackendUrlInput(e.target.value)}
+                placeholder={t('backendUrlPlaceholder') || "https://ais-pre-...run.app"}
+                className="w-full px-3 py-2 text-xs font-semibold border border-slate-200 rounded-xl outline-none focus:border-violet-500 bg-white"
+              />
+            </div>
+            <div className="flex gap-2">
+              {localStorage.getItem('lola_backend_url') && (
+                <button
+                  onClick={() => {
+                    setBackendUrlInput('');
+                    localStorage.removeItem('lola_backend_url');
+                    alert(lang === 'ar' ? 'تمت إعادة تعيين الاتصال بـ API بنجاح!' : 'API connection reset successfully!');
+                    window.location.reload();
+                  }}
+                  className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold rounded-xl text-[10px] transition-all cursor-pointer border border-rose-200/50"
+                >
+                  {t('backendClearBtn')}
+                </button>
+              )}
+              <button
+                onClick={handleSaveBackendUrl}
+                className="flex-1 py-2 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition-all cursor-pointer focus:outline-none"
+              >
+                {t('backendSaveBtn')}
+              </button>
+            </div>
           </div>
 
         </motion.div>
